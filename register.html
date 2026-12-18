@@ -287,9 +287,15 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
 
 <script type="module">
   // ===== FIRESTORE LOGIC =====
-  import { auth, db } from './firebase-config.js';
-  import { createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { auth, db, getSecondaryAuth, disposeSecondaryAuth } from './firebase-config.js';
+  import { createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
   import { setDoc, doc, Timestamp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+
+  // Real logout (button previously had no handler)
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await signOut(auth);
+    window.location.href = 'index.html';
+  });
 
   const form = document.getElementById('registerForm');
   const submitBtn = form.querySelector('.btn-primary');
@@ -321,15 +327,31 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
     var originalText = submitBtn.textContent;
     submitBtn.textContent = 'Creating';
 
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
-      const uid = userCredential.user.uid;
-      await setDoc(doc(db, "users", uid), data);
+    // Create the Auth user on a SECONDARY app so this does not sign the
+    // admin out / replace the admin session with the new customer.
+    // The Firestore doc is then written with the main (admin) auth+db.
+    const secondaryAuth = getSecondaryAuth();
+    let createdUser = null;
 
-      alert('User created successfully!\n\nNote: You have been logged out of the admin panel. Please log back in to continue.');
+    try {
+      createdUser = (await createUserWithEmailAndPassword(secondaryAuth, data.email, data.password)).user;
+
+      try {
+        await setDoc(doc(db, "users", createdUser.uid), data);
+      } catch (setDocError) {
+        // Avoid an orphan Auth account with no Firestore doc (which would
+        // block re-registering the same email): remove the just-created
+        // Auth user so the admin can retry cleanly.
+        try { await createdUser.delete(); } catch (cleanupErr) {
+          console.warn('Could not remove orphan Auth user:', cleanupErr);
+        }
+        throw setDocError;
+      }
+
+      alert('User created successfully! You are still signed in as admin.');
       form.reset();
       document.getElementById('accountNumber').value = generateAccountNumber();
-      
+
     } catch (error) {
       console.error('Error creating user:', error);
       if (error.code === 'auth/email-already-in-use') {
@@ -340,6 +362,7 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
         alert('Error creating user: ' + error.message);
       }
     } finally {
+      await disposeSecondaryAuth();
       submitBtn.classList.remove('loading');
       submitBtn.disabled = false;
       submitBtn.textContent = originalText;

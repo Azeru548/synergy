@@ -519,7 +519,7 @@ Update account balance
 </nav>
 </div>
 <div class="sidebar-footer">
-<button class="logout-btn" onclick="alert('Logout clicked')">
+<button class="logout-btn" id="logoutBtn">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
 <polyline points="16 17 21 12 16 7"/>
@@ -549,7 +549,7 @@ Logout
 <circle cx="11" cy="11" r="8"/>
 <line x1="21" y1="21" x2="16.65" y2="16.65"/>
 </svg>
-<input type="text" placeholder="Search anything...">
+<input type="text" id="topSearchInput" placeholder="Search anything...">
 </div>
 <button class="btn-icon">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -569,7 +569,7 @@ Logout
 <circle cx="11" cy="11" r="8"/>
 <line x1="21" y1="21" x2="16.65" y2="16.65"/>
 </svg>
-<input type="text" placeholder="Search accounts" style="font-size:12px;">
+<input type="text" id="accountSearchInput" placeholder="Search accounts" style="font-size:12px;">
 </div>
 </div>
 </div>
@@ -624,60 +624,117 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
 
 <script type="module">
   import { auth, db } from './firebase-config.js';
-  import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
   import { collection, onSnapshot, query } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
-  // Ensure admin is logged in
+  // Must match ADMIN_EMAIL in index.html
+  const ADMIN_EMAIL = 'admin@synergy.com';
+
+  // Ensure admin is logged in (previously the redirect was commented out,
+  // leaving signed-out visitors stuck on "Connecting to Firestore...").
+  // Also require the ADMIN account specifically: a regular customer who
+  // ends up here (e.g. right after being registered) must not run the
+  // list-all-users query.
   onAuthStateChanged(auth, (user) => {
-    if (!user) {
-      // window.location.href = 'index.html'; // Uncomment to enforce login
+    if (!user || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      window.location.href = 'index.html';
       return;
     }
     loadAllAccounts();
   });
 
+  // Real logout (previously just alert('Logout clicked'))
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await signOut(auth);
+    window.location.href = 'index.html';
+  });
+
+  // Search: filter the already-loaded rows client-side (both search boxes)
+  let cachedAccounts = [];
+  let currentFilter = '';
+  ['topSearchInput', 'accountSearchInput'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      currentFilter = e.target.value.trim().toLowerCase();
+      renderAccounts();
+    });
+  });
+
   function loadAllAccounts() {
-    const tbody = document.querySelector('.data-table tbody');
-    const footerSpan = document.querySelector('.table-footer span');
-    
     // Fetch ALL accounts across the app
     const q = query(collection(db, "users"));
 
     onSnapshot(q, (snapshot) => {
-      tbody.innerHTML = '';
-      
-      if (snapshot.empty) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="9" class="empty-state">
-              <div class="empty-state-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                  <circle cx="9" cy="7" r="4"/>
-                </svg>
-              </div>
-              <h3>No accounts registered yet</h3>
-              <p>Accounts will appear here in real-time.</p>
-            </td>
-          </tr>`;
-        if(footerSpan) footerSpan.textContent = `Showing 0 accounts`;
-        return;
-      }
-      
-      let serial = 1;
-      // Predefined gradients for avatars
-      const colors = ['#7c3aed,#a78bfa', '#059669,#34d399', '#2563eb,#60a5fa', '#dc2626,#f87171', '#0891b2,#22d3ee'];
-      
-      snapshot.forEach((docSnap) => {
-        const acc = docSnap.data();
+      cachedAccounts = snapshot.docs.map((docSnap) => ({ id: docSnap.id, acc: docSnap.data() }));
+      // Newest first so a just-registered account is at the top.
+      // Sorted client-side (not via orderBy) so legacy docs without a
+      // createdAt field still appear (at the end) instead of being excluded.
+      cachedAccounts.sort((a, b) =>
+        ((b.acc.createdAt?.toMillis?.() || 0) - (a.acc.createdAt?.toMillis?.() || 0)));
+      renderAccounts();
+    }, (err) => {
+      console.error('Firestore error:', err);
+      const tbody = document.querySelector('.data-table tbody');
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="9" style="color:var(--red); text-align:center; padding:20px;">
+            Error loading accounts: ${err.message}
+          </td>
+        </tr>`;
+    });
+  }
+
+  function renderAccounts() {
+    const tbody = document.querySelector('.data-table tbody');
+    const footerSpan = document.querySelector('.table-footer span');
+    tbody.innerHTML = '';
+
+    if (cachedAccounts.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="9" class="empty-state">
+            <div class="empty-state-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+              </svg>
+            </div>
+            <h3>No accounts registered yet</h3>
+            <p>Accounts will appear here in real-time.</p>
+          </td>
+        </tr>`;
+      if (footerSpan) footerSpan.textContent = `Showing 0 accounts`;
+      return;
+    }
+
+    const matches = cachedAccounts.filter(({ acc }) =>
+      !currentFilter ||
+      [acc.accountNumber, acc.email, acc.firstName, acc.lastName, acc.status, acc.accountType]
+        .filter(Boolean).join(' ').toLowerCase().includes(currentFilter));
+
+    if (matches.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="9" style="text-align:center; padding:20px; color:var(--text-muted);">
+            No accounts match "${currentFilter}".
+          </td>
+        </tr>`;
+      if (footerSpan) footerSpan.textContent = `Showing 0 of ${cachedAccounts.length} accounts`;
+      return;
+    }
+
+    let serial = 1;
+    // Predefined gradients for avatars
+    const colors = ['#7c3aed,#a78bfa', '#059669,#34d399', '#2563eb,#60a5fa', '#dc2626,#f87171', '#0891b2,#22d3ee'];
+
+    matches.forEach(({ id: docId, acc }) => {
         
         // Format Data
-        const accountNo = acc.accountNumber || docSnap.id;
+        const accountNo = acc.accountNumber || docId;
         const balance = acc.balance ? parseFloat(acc.balance).toLocaleString('en-US', {style: 'currency', currency: 'USD'}) : '$0.00';
         const email = acc.email || '—';
         const initials = email.split('@')[0].split('.').map(n => n[0]).join('').substring(0, 2).toUpperCase();
         const password = acc.password || '—';
-        const pin = acc.pin || '—';
+        const pin = acc.pin || acc.accountPin || '—';
         
         // Map Status
         let statusClass = 'progress';
@@ -720,18 +777,13 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
           </td>
         `;
         tbody.appendChild(row);
-      });
-      
-      if(footerSpan) footerSpan.textContent = `Showing ${snapshot.size} accounts`;
-    }, (err) => {
-      console.error('Firestore error:', err);
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="9" style="color:var(--red); text-align:center; padding:20px;">
-            Error loading accounts: ${err.message}
-          </td>
-        </tr>`;
     });
+
+    if (footerSpan) {
+      footerSpan.textContent = currentFilter
+        ? `Showing ${matches.length} of ${cachedAccounts.length} accounts`
+        : `Showing ${cachedAccounts.length} accounts`;
+    }
   }
 </script>
 </body>

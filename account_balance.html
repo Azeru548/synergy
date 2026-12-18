@@ -408,7 +408,7 @@ body {
     </div>
     <div class="nav-section">
       <nav class="nav-menu">
-        <a href="dashboard.html" class="nav-item">
+        <a href="dashboard_admin.html" class="nav-item">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="7" rx="1"/>
             <rect x="14" y="3" width="7" height="7" rx="1"/>
@@ -464,7 +464,7 @@ body {
       </nav>
     </div>
     <div class="sidebar-footer">
-      <button class="logout-btn">
+      <button class="logout-btn" id="logoutBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
           <polyline points="16 17 21 12 16 7"/>
@@ -517,11 +517,11 @@ body {
           <div class="form-grid">
             <div class="form-group">
               <label class="form-label">Account Balance<span class="required">*</span></label>
-              <input type="text" class="form-input" placeholder="e.g. 1,237,240.00" required>
+              <input type="text" class="form-input" id="balanceAmount" placeholder="e.g. 1,237,240.00" inputmode="decimal" required>
             </div>
             <div class="form-group">
               <label class="form-label">Account Number<span class="required">*</span></label>
-              <input type="text" class="form-input" placeholder="e.g. 5501622201" inputmode="numeric" required>
+              <input type="text" class="form-input" id="accountNumber" placeholder="e.g. 5501622201" inputmode="numeric" required>
             </div>
           </div>
           <div class="form-actions">
@@ -565,6 +565,84 @@ body {
   window.addEventListener('resize', function() {
     if (window.innerWidth > 768 && sidebar.classList.contains('open')) {
       toggleSidebar(false);
+    }
+  });
+</script>
+
+<script type="module">
+  // ===== FIRESTORE LOGIC =====
+  // Previously this page had no Firebase wiring at all: the form simply
+  // reloaded and no balance was ever written. Pattern follows
+  // account_status.html (look up user by accountNumber, then updateDoc).
+  import { auth, db } from './firebase-config.js';
+  import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { collection, query, where, getDocs, updateDoc, doc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+
+  // Must match ADMIN_EMAIL in index.html
+  const ADMIN_EMAIL = 'admin@synergy.com';
+
+  onAuthStateChanged(auth, (user) => {
+    if (!user || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      window.location.href = 'index.html';
+    }
+  });
+
+  // Real logout (button previously had no handler)
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await signOut(auth);
+    window.location.href = 'index.html';
+  });
+
+  const form = document.getElementById('balanceForm');
+  const submitBtn = form.querySelector('.btn-primary');
+
+  form.addEventListener('submit', async function(e) {
+    e.preventDefault();
+
+    const accNo = document.getElementById('accountNumber').value.trim();
+    // Accept values typed with commas / currency symbols, e.g. "1,237,240.00"
+    const newBalance = parseFloat(
+      document.getElementById('balanceAmount').value.replace(/[^0-9.\-]/g, '')
+    );
+
+    if (!accNo || isNaN(newBalance) || newBalance < 0) {
+      alert('Please enter a valid account number and balance.');
+      return;
+    }
+
+    const originalHTML = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Updating';
+
+    try {
+      const q = query(collection(db, "users"), where("accountNumber", "==", accNo));
+      const querySnapshot = await getDocs(q);
+
+      if (querySnapshot.empty) {
+        alert('Error: Account number not found in the system.');
+        throw new Error('Account not found');
+      }
+
+      const userDoc = querySnapshot.docs[0];
+      const userEmail = userDoc.data().email || accNo;
+
+      // Sets the user's balance to the entered amount (per the form's
+      // "new balance" wording). This is the same `balance` field read by
+      // accounts.html / dashboard_admin.html / add_funds.html.
+      await updateDoc(doc(db, "users", userDoc.id), { balance: newBalance });
+
+      const formatted = newBalance.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+      alert(`Balance updated successfully!\n\nAccount: ${accNo}\nEmail: ${userEmail}\nNew balance: ${formatted}`);
+      form.reset();
+
+    } catch (error) {
+      console.error('Error updating balance:', error);
+      if (error.message !== 'Account not found') {
+        alert('An error occurred while updating the balance. Check console for details.');
+      }
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = originalHTML;
     }
   });
 </script>

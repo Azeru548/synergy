@@ -1153,7 +1153,7 @@
         <div class="top-row">
           <div class="balance-card">
             <div class="balance-label">Total Balance in USD</div>
-            <div class="balance-amount">$32,352</div>
+            <div class="balance-amount">$—</div>
             <div class="balance-actions">
               <button class="bal-btn">
                 <a href="transfer.html" class="gg">
@@ -1404,7 +1404,7 @@
 <script type="module">
   import { auth, db } from './firebase-config.js';
   import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
-  import { collection, query, where, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+  import { collection, query, where, orderBy, limit, onSnapshot, doc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
   // ===== MOBILE SIDEBAR DRAWER =====
   const sidebar = document.getElementById('sidebar');
@@ -1473,6 +1473,7 @@
     if (avatar && user.email) {
       avatar.textContent = user.email[0].toUpperCase();
     }
+    loadBalance(user.uid);
     loadDashboardTransactions(user.uid);
   });
 
@@ -1481,6 +1482,24 @@
     await signOut(auth);
     window.location.href = 'index.html';
   });
+
+  // ===== LIVE BALANCE =====
+  // Replaces the previously hardcoded "$32,352" card with the real
+  // users/{uid}.balance field (maintained by transfer.html,
+  // add_funds.html and the admin Update Account Balance page).
+  // onSnapshot keeps it current without a page reload.
+  function loadBalance(uid) {
+    const balanceEl = document.querySelector('.balance-amount');
+    if (!balanceEl) return;
+
+    onSnapshot(doc(db, "users", uid), (snap) => {
+      const balance = snap.exists() ? parseFloat(snap.data().balance || 0) : 0;
+      balanceEl.textContent = (isNaN(balance) ? 0 : balance)
+        .toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    }, (err) => {
+      console.error('Error loading balance:', err);
+    });
+  }
 
   // ===== LIVE TRANSACTIONS =====
   function loadDashboardTransactions(uid) {
