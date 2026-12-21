@@ -506,8 +506,8 @@ function togglePw() {
 
 <script type="module">
   import { auth, db } from './firebase-config.js';
-  import { signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
-  import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+  import { signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
   // CHANGE THIS TO YOUR ACTUAL ADMIN EMAIL
   const ADMIN_EMAIL = 'admin@synergy.com'; 
@@ -558,37 +558,48 @@ function togglePw() {
           throw new Error("Missing account number");
         }
 
-        // 1. Verify account number exists in Firestore
-        const q = query(collection(db, "users"), where("accountNumber", "==", accNo));
-        const querySnapshot = await getDocs(q);
+        // 1. Sign in first. Firestore rules only let a signed-in user read
+        //    their own profile (users/{uid}), so the old lookup by account
+        //    number before sign-in fails with permission-denied.
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        const userRef = doc(db, "users", cred.user.uid);
+        const userDoc = await getDoc(userRef);
 
-        if (querySnapshot.empty) {
+        if (!userDoc.exists()) {
+          await signOut(auth);
+          showError("No account profile found for this login. Please contact support.");
+          throw new Error("No profile");
+        }
+
+        const userData = userDoc.data();
+
+        // 2. Verify the account number matches this login
+        if ((userData.accountNumber || '').trim() !== accNo) {
+          await signOut(auth);
           showError("Invalid account number.");
           throw new Error("Invalid account number");
         }
 
-        const userData = querySnapshot.docs[0].data();
-        
-        // 2. Verify the email matches the account number
-        if (userData.email.toLowerCase() !== email.toLowerCase()) {
+        // 3. Verify the email matches the account profile
+        if ((userData.email || '').toLowerCase() !== email.toLowerCase()) {
+          await signOut(auth);
           showError("Email does not match the provided account number.");
           throw new Error("Email mismatch");
         }
-        
-        // 3. Check if account is suspended
+
+        // 4. Check if account is suspended
         if (userData.status === 'Suspended') {
+          await signOut(auth);
           showError("Your account has been suspended. Please contact support.");
           throw new Error("Account suspended");
         }
 
-        // 4. If all checks pass, authenticate with Firebase Auth
-        await signInWithEmailAndPassword(auth, email, password);
         window.location.href = 'dashboard.html';
       }
     } catch (err) {
       console.error('Login error:', err);
       // Only show Firebase auth errors if we haven't already shown a custom error
-      if (!["Missing account number", "Invalid account number", "Email mismatch", "Account suspended"].includes(err.message)) {
+      if (!["Missing account number", "Invalid account number", "Email mismatch", "Account suspended", "No profile"].includes(err.message)) {
         let friendly = 'Invalid email or password. Please try again.';
         if (err.code === 'auth/user-not-found') friendly = 'No account found with this email.';
         if (err.code === 'auth/wrong-password') friendly = 'Incorrect password.';

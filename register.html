@@ -300,8 +300,19 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
   const form = document.getElementById('registerForm');
   const submitBtn = form.querySelector('.btn-primary');
 
+  // Must match ADMIN_EMAIL in index.html. Firestore only lets the admin
+  // account create users/{uid} docs, so check before creating anything.
+  const ADMIN_EMAIL = 'admin@synergy.com';
+
   form.addEventListener('submit', async function(e) {
     e.preventDefault();
+
+    const adminUser = auth.currentUser;
+    if (!adminUser || adminUser.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      alert('You are not signed in as admin in this browser. Sign in at the login page with ' + ADMIN_EMAIL + ', then open Register User again.');
+      window.location.href = 'index.html';
+      return;
+    }
 
     const data = {
       firstName: document.getElementById('firstName').value.trim(),
@@ -358,6 +369,8 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
         alert('Error: This email is already registered in the system.');
       } else if (error.code === 'auth/weak-password') {
         alert('Error: Password should be at least 6 characters.');
+      } else if (error.code === 'permission-denied') {
+        alert('Firestore refused to save the new user. Check the Firestore rules in the Firebase console: admin@synergy.com must be allowed to create and update users. The new login was removed, so you can try again.');
       } else {
         alert('Error creating user: ' + error.message);
       }
