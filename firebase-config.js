@@ -52,3 +52,23 @@ export async function disposeSecondaryAuth() {
     console.warn('Failed to delete secondary auth app:', err);
   }
 }
+
+// PINs are stored as SHA-256 hashes, never as plain text.
+export async function hashPin(pin) {
+  const bytes = new TextEncoder().encode(String(pin));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+// Compare an entered PIN with the stored value. Stored values are hashes.
+// Old plain-text values still work so existing records do not break.
+export async function pinMatches(stored, input) {
+  if (!stored) return true; // no PIN set yet
+  const value = String(stored);
+  if (/^[0-9a-f]{64}$/.test(value)) {
+    return (await hashPin(input)) === value;
+  }
+  return value === String(input);
+}

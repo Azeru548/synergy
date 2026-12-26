@@ -826,13 +826,15 @@
             ? tx.timestamp.toDate().toLocaleDateString('en-US', {day:'numeric', month:'short', year:'numeric'})
             : '—';
           const ref = 'TRX-' + docSnap.id.slice(-6).toUpperCase();
+          const isCredit = tx.type === 'credit';
+          const amount = tx.amount ? parseFloat(tx.amount).toFixed(2) : '0.00';
           const row = document.createElement('tr');
           row.innerHTML = `
             <td>${serial++}</td>
             <td>${date}</td>
             <td style="color:#7c3aed; font-weight:500;">${ref}</td>
             <td>${tx.reason || 'Transfer to ' + (tx.toName || 'recipient')}</td>
-            <td class="debit">-$${tx.amount.toFixed(2)}</td>
+            <td class="${isCredit ? 'credit' : 'debit'}">${isCredit ? '+' : '-'}$${amount}</td>
             <td>—</td>
           `;
           tbody.appendChild(row);

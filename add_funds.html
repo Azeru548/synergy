@@ -663,11 +663,11 @@
   async function loadBalance(uid) {
     const userRef = doc(db, "users", uid);
     const userDoc = await getDoc(userRef);
-    let userData = userDoc.data();
+    const userData = userDoc.data();
 
     if (!userData) {
-      await setDoc(userRef, { email: auth.currentUser.email, balance: 10000, pin: "", createdAt: new Date() });
-      userData = { balance: 10000 };
+      document.getElementById('currentBalance').textContent = '$0';
+      return;
     }
 
     document.getElementById('currentBalance').textContent = '$' + (userData.balance || 0).toLocaleString();
@@ -692,6 +692,10 @@
     try {
       const userRef = doc(db, "users", user.uid);
       const userDoc = await getDoc(userRef);
+      if (!userDoc.exists()) {
+        addBtn.classList.remove('loading');
+        return alert("Account profile not found. Please contact support.");
+      }
       const userData = userDoc.data() || { balance: 0 };
 
       await addDoc(collection(db, "transactions"), {

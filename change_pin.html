@@ -553,8 +553,8 @@
   </div>
 
 <script type="module">
-  import { auth, db } from './firebase-config.js';
-  import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { auth, db, hashPin, pinMatches } from './firebase-config.js';
+  import { onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
   import { doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
   // ===== MOBILE SIDEBAR =====
@@ -640,8 +640,19 @@
     if (!user) return alert("Not logged in");
 
     const inputs = form.querySelectorAll('input[type="password"]');
-    const oldPin = inputs[0].value;
-    const newPin = inputs[1].value;
+    const oldPin = inputs[0].value.trim();
+    const newPin = inputs[1].value.trim();
+    const accountPassword = inputs[2].value;
+
+    if (!oldPin || !newPin || !accountPassword) {
+      return alert("Please fill in all required fields");
+    }
+    if (!/^\d{4,6}$/.test(newPin)) {
+      return alert("New PIN must be 4 to 6 digits");
+    }
+    if (!user.email) {
+      return alert("This account has no email for password check.");
+    }
 
     submitBtn.classList.add('loading');
     submitBtn.disabled = true;
@@ -649,14 +660,27 @@
     try {
       const userDoc = await getDoc(doc(db, "users", user.uid));
       const data = userDoc.data() || {};
+      const storedPin = data.pin || data.accountPin;
 
-      if (data.pin && data.pin !== oldPin) {
+      // 1. Check the old PIN
+      if (storedPin && !(await pinMatches(storedPin, oldPin))) {
         submitBtn.classList.remove('loading');
         submitBtn.disabled = false;
         return alert("Old PIN is incorrect");
       }
 
-      await updateDoc(doc(db, "users", user.uid), { pin: newPin });
+      // 2. Check the account password (also refreshes the sign-in)
+      try {
+        const cred = EmailAuthProvider.credential(user.email, accountPassword);
+        await reauthenticateWithCredential(user, cred);
+      } catch (authErr) {
+        submitBtn.classList.remove('loading');
+        submitBtn.disabled = false;
+        return alert("Account password is incorrect");
+      }
+
+      // 3. Save the new PIN as a hash
+      await updateDoc(doc(db, "users", user.uid), { pin: await hashPin(newPin) });
       submitBtn.classList.remove('loading');
       submitBtn.disabled = false;
       alert("PIN updated successfully");

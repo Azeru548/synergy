@@ -1145,7 +1145,7 @@ Chat / Support ...
 </nav>
 </div>
 <div class="sidebar-footer">
-<button class="logout-btn" onclick="window.location.href='index.html'">
+<button class="logout-btn" id="logoutBtn">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
 <polyline points="16 17 21 12 16 7"/>
@@ -1500,12 +1500,24 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
 <script type="module">
   // ===== FIRESTORE LOGIC =====
   import { auth, db } from './firebase-config.js';
-  import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
   import { collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
+  // Admin-only page
+  const ADMIN_EMAIL = 'admin@synergy.com';
+  let started = false;
   onAuthStateChanged(auth, (user) => {
     if (!user) { window.location.href = 'index.html'; return; }
-    loadAdminMetrics();
+    if ((user.email || '').toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      window.location.href = 'dashboard.html';
+      return;
+    }
+    if (!started) { started = true; loadAdminMetrics(); }
+  });
+
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await signOut(auth);
+    window.location.href = 'index.html';
   });
 
   function loadAdminMetrics() {
@@ -1621,7 +1633,6 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
 
         const randomGrad = gradients[Math.floor(Math.random() * gradients.length)];
         const balanceClass = status === 'Suspended' ? 'negative' : 'positive';
-        const balancePrefix = status === 'Suspended' ? '-' : '+';
 
         tbody.innerHTML += `
           <tr>
@@ -1639,7 +1650,7 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
               </div>
             </td>
             <td class="date-cell">${date}</td>
-            <td class="amount-cell ${balanceClass}">${balancePrefix}${balance}</td>
+            <td class="amount-cell ${balanceClass}">${balance}</td>
             <td><span class="status-badge ${statusClass}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${statusIcon}</svg>${status}</span></td>
           </tr>
         `;

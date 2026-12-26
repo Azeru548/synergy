@@ -553,8 +553,9 @@
   </div>
 
 <script type="module">
-  import { auth } from './firebase-config.js';
-  import { onAuthStateChanged, signOut, updatePassword } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { auth, db, pinMatches } from './firebase-config.js';
+  import { onAuthStateChanged, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
   // ===== MOBILE SIDEBAR =====
   const sidebar = document.getElementById('sidebar');
@@ -639,12 +640,45 @@
     if (!user) return alert("Not logged in");
 
     const inputs = form.querySelectorAll('input[type="password"]');
+    const oldPassword = inputs[0].value;
     const newPassword = inputs[1].value;
+    const pin = inputs[2].value.trim();
+
+    if (!oldPassword || !newPassword || !pin) {
+      return alert("Please fill in all required fields");
+    }
+    if (newPassword.length < 6) {
+      return alert("New password must be at least 6 characters");
+    }
+    if (!user.email) {
+      return alert("This account has no email for password check.");
+    }
 
     submitBtn.classList.add('loading');
     submitBtn.disabled = true;
 
     try {
+      // 1. Check the account PIN
+      const userDoc = await getDoc(doc(db, "users", user.uid));
+      const data = userDoc.data() || {};
+      const storedPin = data.pin || data.accountPin;
+      if (storedPin && !(await pinMatches(storedPin, pin))) {
+        submitBtn.classList.remove('loading');
+        submitBtn.disabled = false;
+        return alert("Account PIN is incorrect");
+      }
+
+      // 2. Check the current password (also refreshes the sign-in)
+      try {
+        const cred = EmailAuthProvider.credential(user.email, oldPassword);
+        await reauthenticateWithCredential(user, cred);
+      } catch (authErr) {
+        submitBtn.classList.remove('loading');
+        submitBtn.disabled = false;
+        return alert("Current password is incorrect");
+      }
+
+      // 3. Save the new password in Firebase Auth
       await updatePassword(user, newPassword);
       submitBtn.classList.remove('loading');
       submitBtn.disabled = false;
