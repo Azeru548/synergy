@@ -1221,9 +1221,9 @@
   </div>
 
 <script type="module">
-  import { auth, db } from './firebase-config.js';
+  import { auth, db, pinMatches } from './firebase-config.js';
   import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
-  import { collection, addDoc, serverTimestamp, doc, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+  import { collection, serverTimestamp, doc, getDoc, writeBatch, increment } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
   const sidebar = document.getElementById('sidebar');
   const sidebarOverlay = document.getElementById('sidebarOverlay');
@@ -1340,14 +1340,18 @@
     try {
       const userRef = doc(db, "users", user.uid);
       const userDoc = await getDoc(userRef);
-      let userData = userDoc.data();
+      const userData = userDoc.data();
 
       if (!userData) {
-        await setDoc(userRef, { email: user.email, balance: 10000, pin: "", createdAt: new Date() });
-        userData = { balance: 10000, pin: "" };
+        loadingOverlay.classList.remove('active');
+        return alert("Account profile not found. Please contact support.");
       }
 
-      if (userData.pin && userData.pin !== pin) {
+      if (!pin) {
+        loadingOverlay.classList.remove('active');
+        return alert("Please enter your PIN");
+      }
+      if (!(await pinMatches(userData.pin || userData.accountPin, pin))) {
         loadingOverlay.classList.remove('active');
         return alert("Incorrect PIN");
       }
@@ -1356,18 +1360,54 @@
         return alert("Insufficient balance");
       }
 
-      await addDoc(collection(db, "transactions"), {
+      // Find the recipient if the account number belongs to this bank.
+      let recipientUid = null;
+      if (toAccount) {
+        try {
+          const dirSnap = await getDoc(doc(db, "accountDirectory", toAccount));
+          if (dirSnap.exists()) {
+            const uid = dirSnap.data().uid;
+            if (uid && uid !== user.uid) recipientUid = uid;
+          }
+        } catch (dirErr) {
+          console.warn('Directory lookup failed:', dirErr);
+        }
+      }
+
+      const senderName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || user.email;
+
+      // One atomic write: debit the sender, credit the recipient (if any),
+      // and save both transaction records. The Firestore rules allow the
+      // recipient credit only when the sender's own balance drops by the
+      // same amount in this same write.
+      const batch = writeBatch(db);
+
+      batch.set(doc(collection(db, "transactions")), {
         fromUserId: user.uid,
         fromEmail: user.email,
         toName, toBank, toAccount, toPhone, toEmail, swift,
         amount, option, reason,
+        type: "debit",
         timestamp: serverTimestamp(),
         status: "completed"
       });
 
-      await updateDoc(userRef, {
-        balance: userData.balance - amount
-      });
+      batch.update(userRef, { balance: userData.balance - amount });
+
+      if (recipientUid) {
+        batch.update(doc(db, "users", recipientUid), { balance: increment(amount) });
+        batch.set(doc(collection(db, "transactions")), {
+          fromUserId: recipientUid,
+          fromEmail: user.email,
+          toName: senderName,
+          amount, type: "credit",
+          reason: `Transfer from ${senderName}`,
+          timestamp: serverTimestamp(),
+          status: "completed"
+        });
+      }
+
+      await batch.commit();
 
       loadingOverlay.classList.remove('active');
 

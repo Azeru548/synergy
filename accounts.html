@@ -733,8 +733,10 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
         const balance = acc.balance ? parseFloat(acc.balance).toLocaleString('en-US', {style: 'currency', currency: 'USD'}) : '$0.00';
         const email = acc.email || '—';
         const initials = email.split('@')[0].split('.').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-        const password = acc.password || '—';
-        const pin = acc.pin || acc.accountPin || '—';
+        // Passwords are not stored, and PINs are stored as hashes.
+        // Never show them in the table.
+        const password = acc.password ? '••••••' : '—';
+        const pin = (acc.pin || acc.accountPin) ? '••••••' : '—';
         
         // Map Status
         let statusClass = 'progress';

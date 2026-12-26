@@ -287,9 +287,9 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
 
 <script type="module">
   // ===== FIRESTORE LOGIC =====
-  import { auth, db, getSecondaryAuth, disposeSecondaryAuth } from './firebase-config.js';
+  import { auth, db, getSecondaryAuth, disposeSecondaryAuth, hashPin } from './firebase-config.js';
   import { createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
-  import { setDoc, doc, Timestamp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+  import { setDoc, deleteDoc, doc, Timestamp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
   // Real logout (button previously had no handler)
   document.getElementById('logoutBtn')?.addEventListener('click', async () => {
@@ -314,19 +314,22 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
       return;
     }
 
+    // Password goes only to Firebase Auth. It is never stored in Firestore.
+    const accountPassword = document.getElementById('password').value;
+
     const data = {
       firstName: document.getElementById('firstName').value.trim(),
       lastName: document.getElementById('lastName').value.trim(),
       email: document.getElementById('email').value.trim(),
       phoneNumber: document.getElementById('phone').value.trim(),
       gender: document.getElementById('gender').value,
-      password: document.getElementById('password').value,
       address: document.getElementById('address').value.trim(),
       cityState: document.getElementById('cityState').value.trim(),
       zipCode: document.getElementById('zipCode').value.trim(),
       country: document.getElementById('country').value.trim(),
       accountType: document.getElementById('accountType').value,
-      accountPin: document.getElementById('accountPin').value,
+      // PIN is stored as a SHA-256 hash, not plain text.
+      pin: await hashPin(document.getElementById('accountPin').value),
       accountNumber: document.getElementById('accountNumber').value.trim(),
       balance: 0,
       status: 'Live',
@@ -345,14 +348,28 @@ body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; backgrou
     let createdUser = null;
 
     try {
-      createdUser = (await createUserWithEmailAndPassword(secondaryAuth, data.email, data.password)).user;
+      createdUser = (await createUserWithEmailAndPassword(secondaryAuth, data.email, accountPassword)).user;
 
       try {
         await setDoc(doc(db, "users", createdUser.uid), data);
+        // Lookup entry so transfer.html can find this user by account number.
+        await setDoc(doc(db, "accountDirectory", data.accountNumber), {
+          uid: createdUser.uid,
+          accountNumber: data.accountNumber,
+          email: data.email,
+          firstName: data.firstName,
+          lastName: data.lastName
+        });
       } catch (setDocError) {
         // Avoid an orphan Auth account with no Firestore doc (which would
         // block re-registering the same email): remove the just-created
-        // Auth user so the admin can retry cleanly.
+        // data and Auth user so the admin can retry cleanly.
+        try { await deleteDoc(doc(db, "users", createdUser.uid)); } catch (cleanupErr) {
+          console.warn('Could not remove user doc:', cleanupErr);
+        }
+        try { await deleteDoc(doc(db, "accountDirectory", data.accountNumber)); } catch (cleanupErr) {
+          console.warn('Could not remove directory entry:', cleanupErr);
+        }
         try { await createdUser.delete(); } catch (cleanupErr) {
           console.warn('Could not remove orphan Auth user:', cleanupErr);
         }

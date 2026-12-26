@@ -510,7 +510,7 @@ Update account balance
 </nav>
 </div>
 <div class="sidebar-footer">
-<button class="logout-btn" onclick="alert('Logout clicked')">
+<button class="logout-btn" id="logoutBtn">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
 <polyline points="16 17 21 12 16 7"/>
@@ -620,16 +620,26 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
 
 <script type="module">
   import { auth, db } from './firebase-config.js';
-  import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+  import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
   import { collection, query, orderBy, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
-  // Ensure admin is logged in
+  // Admin-only page
+  const ADMIN_EMAIL = 'admin@synergy.com';
   onAuthStateChanged(auth, (user) => {
     if (!user) {
-      // window.location.href = 'index.html'; // Uncomment to enforce login
+      window.location.href = 'index.html';
+      return;
+    }
+    if ((user.email || '').toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      window.location.href = 'dashboard.html';
       return;
     }
     loadAllTransactions();
+  });
+
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await signOut(auth);
+    window.location.href = 'index.html';
   });
 
   function loadAllTransactions() {
@@ -673,6 +683,7 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
         const receiver = tx.toName || 'Recipient';
         const desc = tx.reason || 'Transfer';
         const amount = tx.amount ? parseFloat(tx.amount).toFixed(2) : '0.00';
+        const isCredit = tx.type === 'credit';
         
         // Map Status
         let statusClass = 'progress';
@@ -702,7 +713,7 @@ function toggleCheckbox(el) { el.classList.toggle('checked'); }
             </div>
           </td>
           <td style="color:var(--text-secondary); font-size:13px;">${desc}</td>
-          <td class="amount-cell negative">-$${amount}</td>
+          <td class="amount-cell ${isCredit ? 'positive' : 'negative'}">${isCredit ? '+' : '-'}$${amount}</td>
           <td><span class="status-badge ${statusClass}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>${statusText}</span></td>
         `;
         tbody.appendChild(row);

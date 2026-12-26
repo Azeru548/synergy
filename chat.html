@@ -525,6 +525,8 @@
 
       if (unsubscribeMessages) unsubscribeMessages();
       unsubscribeMessages = onSnapshot(messagesQuery, (snapshot) => {
+        // The customer is viewing the chat, so any admin reply is now read.
+        updateDoc(chatRef, { unreadByUser: 0 }).catch((e) => console.warn('Could not clear unread flag:', e));
         const container = document.getElementById('chatMessages');
         if (snapshot.empty) {
           container.innerHTML = '<div class="empty-chat">Start a conversation with support</div>';

@@ -555,7 +555,21 @@ body {
 
 <script type="module">
   import { auth, db } from './firebase-config.js';
+  import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
   import { collection, query, where, getDocs, addDoc, Timestamp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
+
+  // Admin-only page
+  const ADMIN_EMAIL = 'admin@synergy.com';
+  onAuthStateChanged(auth, (user) => {
+    if (!user || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      window.location.href = 'index.html';
+    }
+  });
+
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await signOut(auth);
+    window.location.href = 'index.html';
+  });
 
   const form = document.getElementById('statementForm');
   const submitBtn = form.querySelector('.btn-primary');
@@ -604,7 +618,10 @@ body {
         type = 'debit';
       }
 
-      const txDate = new Date(dateVal);
+      // Parse as local date so the shown day is not shifted by the timezone
+      // (new Date('YYYY-MM-DD') is UTC midnight, which is the day before in
+      // negative UTC offsets).
+      const txDate = new Date(dateVal + 'T00:00:00');
       
       await addDoc(collection(db, "transactions"), {
         fromUserId: userId,
